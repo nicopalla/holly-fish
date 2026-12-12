@@ -4,7 +4,9 @@
   "private": true,
   "description": "Pedidos de comida dentro del muelle: carta, cocina y admin",
   "main": "src/server.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "start": "node src/server.js",
     "demo": "DEMO_PAYMENTS=1 node src/server.js",
@@ -15,6 +17,6 @@
     "@libsql/client": "^0.18.0",
     "express": "^5.3.0",
     "multer": "^2.5.0",
-    "web-push": "^4.0.0"
+    "web-push": "^3.6.7"
   }
 }

@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const multer = require('multer');
 const webpush = require('web-push');
-const { all, get, run, batch, getSetting, setSetting, getOrCreateSetting } = require('./db');
+const { all, get, run, batch, getSetting, setSetting, getOrCreateSetting, dbInfo, init } = require('./db');
 const { verifyPassword, sign, unsign, parseCookies } = require('./auth');
 
 const PORT = process.env.PORT || 3000;
@@ -126,7 +126,18 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '100kb' }));
 // En local servimos /public; en Vercel lo sirve su CDN y esta línea se ignora.
-app.use(express.static(require('path').join(__dirname, '..', 'public')));
+const PUBLIC_DIR = require('path').join(__dirname, '..', 'public');
+app.use(express.static(PUBLIC_DIR));
+// Por si la raíz llega a la función en vez del CDN.
+app.get('/', (req, res) => res.sendFile(require('path').join(PUBLIC_DIR, 'index.html'), err => err && res.redirect('/index.html')));
+
+// Diagnóstico: dice si la base está conectada (sin mostrar claves).
+app.get('/api/health', async (req, res) => {
+  let db = 'ok';
+  try { await init(); await get('SELECT 1 AS x'); } catch (e) { db = e.message; }
+  res.set('Cache-Control', 'no-store');
+  res.json({ db, remote: dbInfo.remote, has_token: dbInfo.has_token, admin_password: !!process.env.ADMIN_PASSWORD, cocina_password: !!process.env.COCINA_PASSWORD, node: process.version });
+});
 
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 function auth(...roles) {
@@ -386,7 +397,8 @@ app.get('/api/admin/sales', isAdmin, wrap(async (req, res) => {
 app.use((err, req, res, next) => {
   console.error(err);
   const big = err.code === 'LIMIT_FILE_SIZE';
-  res.status(big ? 400 : 500).json({ error: big ? 'La foto es muy pesada' : 'Error interno' });
+  const dbMsg = dbInfo.error && err.message === dbInfo.error;
+  res.status(big ? 400 : 500).json({ error: big ? 'La foto es muy pesada' : dbMsg ? dbInfo.error : 'Error interno' });
 });
 
 if (require.main === module) app.listen(PORT, () => console.log(`Holly Fish en ${BASE_URL}`));

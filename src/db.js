@@ -1,20 +1,30 @@
 // Base de datos: Turso (libSQL, compatible con SQLite).
 // En producción: TURSO_DATABASE_URL + TURSO_AUTH_TOKEN. En local, si no hay URL, usa un archivo.
-const REMOTE = !!process.env.TURSO_DATABASE_URL;
-// En Vercel usamos el cliente web (HTTP), en local el que lee archivos.
-const { createClient } = REMOTE ? require('@libsql/client/web') : require('@libsql/client');
 const path = require('path');
 const fs = require('fs');
+
+// La integración de Turso en Vercel puede agregar las variables con un prefijo
+// (por ejemplo STORAGE_TURSO_DATABASE_URL), así que las buscamos por terminación.
+function findEnv(re, valueRe) {
+  for (const [k, v] of Object.entries(process.env)) if (re.test(k) && v && (!valueRe || valueRe.test(v))) return v;
+  return undefined;
+}
+const DB_URL = process.env.TURSO_DATABASE_URL || findEnv(/TURSO.*(DATABASE_)?URL$/i, /^(libsql|https?|wss?):/) || findEnv(/DATABASE_URL$/i, /^libsql:/);
+const DB_TOKEN = process.env.TURSO_AUTH_TOKEN || findEnv(/TURSO.*AUTH_TOKEN$/i) || findEnv(/TURSO.*TOKEN$/i);
+const ON_VERCEL = !!process.env.VERCEL;
 
 function localUrl() {
   const dir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   fs.mkdirSync(dir, { recursive: true });
   return 'file:' + path.join(dir, 'hollyfish.db');
 }
-const client = createClient({
-  url: process.env.TURSO_DATABASE_URL || localUrl(),
-  authToken: process.env.TURSO_AUTH_TOKEN,
-});
+let client = null, configError = null;
+try {
+  if (DB_URL) client = require('@libsql/client/web').createClient({ url: DB_URL, authToken: DB_TOKEN });
+  else if (ON_VERCEL) configError = 'Falta conectar la base Turso: no encuentro TURSO_DATABASE_URL en las variables del proyecto.';
+  else client = require('@libsql/client').createClient({ url: localUrl() }); // local: archivo
+} catch (e) { configError = 'No pude abrir la base: ' + e.message; }
+const dbInfo = { remote: !!DB_URL, has_token: !!DB_TOKEN, error: configError };
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
@@ -44,7 +54,10 @@ const SCHEMA = [
 ];
 
 let ready;
-function init() { return (ready ||= client.batch(SCHEMA, 'write')); }
+function init() {
+  if (!client) return Promise.reject(new Error(configError));
+  return (ready ||= client.batch(SCHEMA, 'write').catch(e => { ready = null; throw e; }));
+}
 
 async function all(sql, ...args) { await init(); return (await client.execute({ sql, args })).rows; }
 async function get(sql, ...args) { return (await all(sql, ...args))[0]; }
@@ -63,4 +76,4 @@ async function getOrCreateSetting(key, make) {
   return getSetting(key);
 }
 
-module.exports = { client, init, all, get, run, batch, getSetting, setSetting, getOrCreateSetting };
+module.exports = { dbInfo, init, all, get, run, batch, getSetting, setSetting, getOrCreateSetting };
