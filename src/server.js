@@ -17,8 +17,8 @@ const STATUSES = ['nuevo', 'preparando', 'listo', 'entregado', 'cancelado'];
 // Mensajes de WhatsApp para avisar que el pedido está listo. Se editan desde el admin.
 // Variables: {nombre} {numero} {lugar} {total}
 const WA_DEFAULTS = {
-  wa_msg_buffet: '¡Hola {nombre}! Tu pedido #{numero} de Holly Fish ya está listo. Vení a buscarlo al buffet 🐟',
-  wa_msg_envio: '¡Hola {nombre}! Tu pedido #{numero} de Holly Fish ya sale para {lugar} 🚤',
+  wa_msg_buffet: 'Hola {nombre}, tu pedido ya está listo, vení a buscarlo al buffet!!!!',
+  wa_msg_envio: 'Hola {nombre}, ya vamos a {lugar} con tu pedido!!!!',
 };
 
 // ---------- Configuración del local (se edita desde el admin) ----------
