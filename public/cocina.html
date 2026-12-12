@@ -65,7 +65,7 @@ function card(o) {
     ${payBox(o, cashLike)}
     <div class="items">${o.items.map(i => `<div><b>${i.qty}×</b> ${esc(i.name)}</div>`).join('')}</div>
     ${o.notes ? `<div class="banner" style="margin:6px 0">📝 ${esc(o.notes)}</div>` : ''}
-    <div class="muted">${esc(o.customer_name)}${o.customer_phone ? ` · <a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a>` : ''}</div>
+    <div class="muted">${esc(o.customer_name)}${o.customer_phone ? ` · <a href="tel:${esc(o.customer_phone)}">📞 ${esc(o.customer_phone)}</a>${waLink(o.customer_phone) ? ` · <a href="${waLink(o.customer_phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}` : ''}</div>
     <div class="actions">
       ${next ? `<button class="btn ok" onclick="setStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ''}
       ${cashLike && o.payment_status !== 'pagado' && o.status !== 'cancelado' ? `<button class="btn warn" onclick="setPaid(${o.id},'pagado')">Cobrado</button>` : ''}
@@ -97,6 +97,15 @@ function render() {
   let list = here.filter(o => o.status === filter);
   if (['entregado', 'cancelado'].includes(filter)) list = list.reverse();
   $('#list').innerHTML = list.map(card).join('') || empty;
+}
+
+// Arma el link de WhatsApp para un celular argentino (saca 0 y 15, agrega 549).
+function waLink(phone) {
+  let d = String(phone).replace(/\D/g, '');
+  if (d.startsWith('54')) d = d.slice(2).replace(/^9/, '');
+  d = d.replace(/^0/, '');
+  if (d.length === 12) for (const i of [2, 3, 4]) if (d.slice(i, i + 2) === '15') { d = d.slice(0, i) + d.slice(i + 2); break; }
+  return d.length === 10 ? `https://wa.me/549${d}` : null;
 }
 
 function payBox(o, cashLike) {
