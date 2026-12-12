@@ -14,10 +14,16 @@ const BASE_URL = (process.env.BASE_URL ||
 const DELIVERY = { refugio_punta: 'Refugio Punta', refugio_t: 'Refugio T', buffet: 'Retiro en buffet' };
 const PAYMENT = { mercadopago: 'Mercado Pago', efectivo: 'Efectivo', transferencia: 'Transferencia' };
 const STATUSES = ['nuevo', 'preparando', 'listo', 'entregado', 'cancelado'];
+// Mensajes de WhatsApp para avisar que el pedido está listo. Se editan desde el admin.
+// Variables: {nombre} {numero} {lugar} {total}
+const WA_DEFAULTS = {
+  wa_msg_buffet: '¡Hola {nombre}! Tu pedido #{numero} de Holly Fish ya está listo. Vení a buscarlo al buffet 🐟',
+  wa_msg_envio: '¡Hola {nombre}! Tu pedido #{numero} de Holly Fish ya sale para {lugar} 🚤',
+};
 
 // ---------- Configuración del local (se edita desde el admin) ----------
 async function config() {
-  const rows = await all("SELECT key, value FROM settings WHERE key IN ('shop_name','is_open','transfer_info','mp_access_token','mp_active')");
+  const rows = await all("SELECT key, value FROM settings WHERE key IN ('shop_name','is_open','transfer_info','mp_access_token','mp_active','wa_msg_buffet','wa_msg_envio')");
   const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
   return {
     name: s.shop_name || 'Holly Fish',
@@ -25,6 +31,8 @@ async function config() {
     transfer_info: s.transfer_info || '',
     mp_access_token: process.env.MP_ACCESS_TOKEN || s.mp_access_token || '',
     mp_active: s.mp_active === '1', // desactivado por defecto
+    wa_msg_buffet: s.wa_msg_buffet || WA_DEFAULTS.wa_msg_buffet,
+    wa_msg_envio: s.wa_msg_envio || WA_DEFAULTS.wa_msg_envio,
   };
 }
 // MP se ofrece si el admin lo dejó activo y hay token (o modo demo).
@@ -298,6 +306,10 @@ app.patch('/api/kitchen/orders/:id', auth('cocina', 'admin'), wrap(async (req, r
   }
   res.json(await loadOrder(o.id));
 }));
+app.get('/api/kitchen/config', auth('cocina', 'admin'), wrap(async (req, res) => {
+  const c = await config();
+  res.json({ name: c.name, wa_msg_buffet: c.wa_msg_buffet, wa_msg_envio: c.wa_msg_envio });
+}));
 app.get('/api/push/key', wrap(async (req, res) => res.json({ publicKey: (await vapid()).publicKey })));
 app.post('/api/push/subscribe', auth('cocina', 'admin'), wrap(async (req, res) => {
   const s = req.body;
@@ -377,13 +389,15 @@ app.delete('/api/admin/products/:id', isAdmin, wrap(async (req, res) => {
 }));
 app.get('/api/admin/settings', isAdmin, wrap(async (req, res) => {
   const c = await config();
-  res.json({ name: c.name, is_open: c.is_open, transfer_info: c.transfer_info, mp_active: c.mp_active, mp_configured: !!c.mp_access_token, mp_from_env: !!process.env.MP_ACCESS_TOKEN });
+  res.json({ name: c.name, is_open: c.is_open, transfer_info: c.transfer_info, wa_msg_buffet: c.wa_msg_buffet, wa_msg_envio: c.wa_msg_envio, mp_active: c.mp_active, mp_configured: !!c.mp_access_token, mp_from_env: !!process.env.MP_ACCESS_TOKEN });
 }));
 app.put('/api/admin/settings', isAdmin, wrap(async (req, res) => {
   const b = req.body || {};
   if (b.name !== undefined) await setSetting('shop_name', String(b.name).slice(0, 60));
   if (b.is_open !== undefined) await setSetting('is_open', b.is_open ? '1' : '0');
   if (b.transfer_info !== undefined) await setSetting('transfer_info', String(b.transfer_info).slice(0, 300));
+  for (const k of ['wa_msg_buffet', 'wa_msg_envio'])
+    if (b[k] !== undefined) await setSetting(k, String(b[k]).trim().slice(0, 500) || WA_DEFAULTS[k]);
   if (b.mp_active !== undefined) await setSetting('mp_active', b.mp_active ? '1' : '0');
   if (b.mp_access_token) await setSetting('mp_access_token', String(b.mp_access_token).trim());
   res.json({ ok: true });

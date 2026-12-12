@@ -36,6 +36,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       <label>Nombre del local</label><input name="name" maxlength="60">
       <label class="option" style="margin-top:14px"><input type="checkbox" name="is_open"> Local abierto (toma pedidos)</label>
       <label>Datos para transferencia (alias / CBU / titular)</label><textarea name="transfer_info" rows="2" maxlength="300"></textarea>
+      <label>WhatsApp: pedido listo para retirar en el buffet</label><textarea name="wa_msg_buffet" rows="2" maxlength="500"></textarea>
+      <label>WhatsApp: pedido listo que sale para el refugio</label><textarea name="wa_msg_envio" rows="2" maxlength="500"></textarea>
+      <p class="muted" style="margin:4px 0 0">Podés usar {nombre}, {numero}, {lugar} y {total}. Cocina los manda con un botón cuando el pedido está listo.</p>
       <label class="option" style="margin-top:14px"><input type="checkbox" name="mp_active"> Cobrar con Mercado Pago</label>
       <p class="muted" style="margin:4px 0 0">Si lo desactivás, el comprador solo ve efectivo y transferencia.</p>
       <label>Access token de Mercado Pago</label>
@@ -170,13 +173,13 @@ $('#delBtn').onclick = async () => {
 
 async function loadSettings() {
   const s = await api('/api/admin/settings'), f = $('#settingsForm');
-  f.name.value = s.name; f.is_open.checked = s.is_open; f.transfer_info.value = s.transfer_info; f.mp_active.checked = s.mp_active;
+  f.name.value = s.name; f.is_open.checked = s.is_open; f.transfer_info.value = s.transfer_info; f.wa_msg_buffet.value = s.wa_msg_buffet; f.wa_msg_envio.value = s.wa_msg_envio; f.mp_active.checked = s.mp_active;
   $('#mpState').textContent = s.mp_from_env ? 'Mercado Pago configurado desde el servidor.' :
     s.mp_configured ? 'Mercado Pago configurado. Dejá el campo vacío para mantener el token actual.' : 'Sin token: el pago con Mercado Pago no aparece en la carta.';
 }
 $('#settingsForm').onsubmit = async e => {
   e.preventDefault(); const f = e.target;
-  await api('/api/admin/settings', { method: 'PUT', body: { name: f.name.value, is_open: f.is_open.checked, transfer_info: f.transfer_info.value, mp_active: f.mp_active.checked, mp_access_token: f.mp_access_token.value } });
+  await api('/api/admin/settings', { method: 'PUT', body: { name: f.name.value, is_open: f.is_open.checked, transfer_info: f.transfer_info.value, wa_msg_buffet: f.wa_msg_buffet.value, wa_msg_envio: f.wa_msg_envio.value, mp_active: f.mp_active.checked, mp_access_token: f.mp_access_token.value } });
   f.mp_access_token.value = ''; $('#saved').textContent = 'Guardado ✓'; loadSettings();
 };
 

@@ -66,6 +66,7 @@ function card(o) {
     <div class="items">${o.items.map(i => `<div><b>${i.qty}×</b> ${esc(i.name)}</div>`).join('')}</div>
     ${o.notes ? `<div class="banner" style="margin:6px 0">📝 ${esc(o.notes)}</div>` : ''}
     <div class="muted">${esc(o.customer_name)}${o.customer_phone ? ` · <a href="tel:${esc(o.customer_phone)}">📞 ${esc(o.customer_phone)}</a>${waLink(o.customer_phone) ? ` · <a href="${waLink(o.customer_phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}` : ''}</div>
+    ${o.status === 'listo' && o.customer_phone && waLink(o.customer_phone) ? `<a class="btn block" style="background:#25d366;margin-top:10px" href="${waLink(o.customer_phone)}?text=${encodeURIComponent(readyMsg(o))}" target="_blank" rel="noopener">💬 Avisar por WhatsApp que está listo</a>` : ''}
     <div class="actions">
       ${next ? `<button class="btn ok" onclick="setStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ''}
       ${cashLike && o.payment_status !== 'pagado' && o.status !== 'cancelado' ? `<button class="btn warn" onclick="setPaid(${o.id},'pagado')">Cobrado</button>` : ''}
@@ -97,6 +98,15 @@ function render() {
   let list = here.filter(o => o.status === filter);
   if (['entregado', 'cancelado'].includes(filter)) list = list.reverse();
   $('#list').innerHTML = list.map(card).join('') || empty;
+}
+
+// Mensaje precargado para avisar que el pedido está listo (textos editables en el admin).
+let KCONF = {};
+function readyMsg(o) {
+  const tpl = o.delivery === 'buffet' ? KCONF.wa_msg_buffet : KCONF.wa_msg_envio;
+  if (!tpl) return '';
+  return tpl.replace(/\{nombre\}/g, o.customer_name.split(' ')[0]).replace(/\{numero\}/g, o.number)
+    .replace(/\{lugar\}/g, o.delivery_label).replace(/\{total\}/g, money(o.total));
 }
 
 // Arma el link de WhatsApp para un celular argentino (saca 0 y 15, agrega 549).
@@ -140,6 +150,7 @@ async function refresh() {
 }
 
 function connect() {
+  api('/api/kitchen/config').then(c => { KCONF = c; render(); }).catch(() => {});
   refresh();
   setInterval(refresh, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
