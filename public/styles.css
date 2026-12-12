@@ -1,0 +1,53 @@
+@font-face{font-family:'Rye';src:url('/fonts/rye.woff2') format('woff2');font-display:swap}
+:root{--bg:#fff3dd;--card:#fffdf7;--ink:#1b1450;--muted:#6b6489;--brand:#23187e;--brand-d:#150f55;--accent:#e0b13f;--soft:#f3e6c8;--line:#eadbb8;--ok:#1d8a4d;--warn:#c9791a;--bad:#c0392b;--r:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
+header.top{background:var(--brand);color:#fff3dd;padding:10px 16px;border-bottom:4px solid var(--accent);position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px}
+header.top h1{font-family:'Rye',Georgia,serif;font-weight:400;font-size:1.25rem;letter-spacing:.03em;margin:0;flex:1}
+header.top .logo{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid var(--accent);background:#fff3dd}
+.hero{text-align:center;padding:6px 0 2px}.hero img{width:170px;max-width:55vw}
+h2,h3{font-family:'Rye',Georgia,serif;font-weight:400}
+main{max-width:760px;margin:0 auto;padding:14px 14px 120px}
+h2{font-size:1.05rem;margin:22px 4px 10px;color:var(--brand);letter-spacing:.04em}
+.card{background:var(--card);border-radius:var(--r);box-shadow:0 1px 3px rgba(0,0,0,.08);padding:14px;margin-bottom:12px}
+.product{display:flex;gap:12px;align-items:center;padding:10px;background:var(--card);border-radius:var(--r);box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:10px}
+.product img,.product .ph{width:84px;height:84px;border-radius:10px;object-fit:cover;flex:none;background:var(--soft);display:grid;place-items:center;font-size:2rem}
+.product .info{flex:1;min-width:0}
+.product .name{font-weight:600}
+.product .desc{font-size:.85rem;color:var(--muted);margin:2px 0 6px}
+.price{font-weight:700}
+.qty{display:flex;align-items:center;gap:8px}
+.qty button{width:34px;height:34px;border-radius:50%;border:none;background:var(--brand);color:#fff;font-size:1.2rem;line-height:1;cursor:pointer}
+.qty button.minus{background:var(--soft);color:var(--ink)}
+.qty span{min-width:18px;text-align:center;font-weight:600}
+.btn{display:inline-block;border:none;border-radius:12px;padding:12px 16px;font-size:1rem;font-weight:600;background:var(--brand);color:#fff;cursor:pointer;text-decoration:none;text-align:center}
+.btn:disabled{opacity:.5}
+.btn.block{display:block;width:100%}
+.btn.secondary{background:var(--soft);color:var(--ink)}
+.btn.accent{background:var(--accent);color:var(--ink)}
+.btn.ok{background:var(--ok)}.btn.warn{background:var(--warn)}.btn.bad{background:var(--bad)}
+.btn.small{padding:7px 11px;font-size:.88rem;border-radius:9px}
+.cartbar{position:fixed;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:#fff;box-shadow:0 -2px 10px rgba(0,0,0,.1);z-index:6}
+.cartbar .inner{max-width:760px;margin:0 auto}
+label{display:block;font-size:.9rem;font-weight:600;margin:12px 0 6px}
+input,textarea,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);font-size:1rem;font-family:inherit;background:#fff}
+.options{display:grid;gap:8px}
+.option{margin:0;display:flex;gap:10px;align-items:center;padding:12px;border:2px solid var(--soft);border-radius:12px;cursor:pointer;background:#fff}
+.option input{width:auto;margin:0}
+.option:has(input:checked){border-color:var(--brand);background:#ece9fb}
+.row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}
+.total{font-size:1.15rem;font-weight:700;border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.muted{color:var(--muted)}.center{text-align:center}
+.err{color:var(--bad);font-weight:600;margin-top:10px}
+.pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:.78rem;font-weight:700;color:#fff;background:var(--muted)}
+.pill.pagado{background:var(--ok)}.pill.pendiente{background:var(--warn)}.pill.rechazado,.pill.devuelto{background:var(--bad)}
+.pill.nuevo{background:var(--bad)}.pill.preparando{background:var(--warn)}.pill.listo{background:var(--ok)}.pill.entregado{background:#7c8f96}.pill.cancelado{background:#333}
+.steps{display:flex;justify-content:space-between;margin:16px 0}
+.steps div{flex:1;text-align:center;font-size:.8rem;color:var(--muted);position:relative;padding-top:26px}
+.steps div::before{content:"";position:absolute;top:4px;left:50%;transform:translateX(-50%);width:16px;height:16px;border-radius:50%;background:var(--line)}
+.steps div.on{color:var(--ink);font-weight:700}.steps div.on::before{background:var(--ok)}
+.closed{background:#fde9b8;border:1px solid var(--accent);padding:12px;border-radius:12px;margin-bottom:12px;font-weight:600}
+.hidden{display:none!important}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.tabs button{border:none;border-radius:99px;padding:8px 13px;background:var(--soft);font-weight:600;cursor:pointer}
+.tabs button.on{background:var(--brand);color:#fff3dd}

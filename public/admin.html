@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin · Holly Fish</title><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/styles.css">
+<style>
+header.top{background:var(--brand-d)}
+.prow{display:flex;gap:10px;align-items:center}
+.prow img,.prow .ph{width:64px;height:64px;border-radius:10px;object-fit:cover;background:var(--soft);display:grid;place-items:center;flex:none}
+.prow .info{flex:1;min-width:0}
+.prow input.price{width:84px;padding:8px}
+.prow{gap:8px}.prow img,.prow .ph{width:52px!important;height:52px!important}
+.off{opacity:.55}
+.vis{display:flex;flex-direction:column;align-items:center;font-size:.75rem;color:var(--muted);gap:2px}
+.vis input{width:auto;margin:0}
+#photoPreview{width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-top:8px}
+dialog{border:none;border-radius:16px;padding:0;width:min(520px,94vw)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+</style>
+</head><body>
+<header class="top"><img class="logo" src="/logo.jpg" alt=""><h1>Admin</h1><a class="btn small secondary" href="/cocina.html">Cocina</a>
+<button class="btn small secondary" onclick="logout()">Salir</button></header>
+<main>
+  <div class="tabs">
+    <button class="on" data-tab="products">Carta</button>
+    <button data-tab="settings">Local y pagos</button>
+    <button data-tab="sales">Ventas</button>
+  </div>
+
+  <section id="tab-products">
+    <button class="btn block" onclick="openEditor()">+ Agregar producto</button><br>
+    <div id="products"></div>
+  </section>
+
+  <section id="tab-settings" class="hidden">
+    <form class="card" id="settingsForm">
+      <label>Nombre del local</label><input name="name" maxlength="60">
+      <label class="option" style="margin-top:14px"><input type="checkbox" name="is_open"> Local abierto (toma pedidos)</label>
+      <label>Datos para transferencia (alias / CBU / titular)</label><textarea name="transfer_info" rows="2" maxlength="300"></textarea>
+      <label class="option" style="margin-top:14px"><input type="checkbox" name="mp_active"> Cobrar con Mercado Pago</label>
+      <p class="muted" style="margin:4px 0 0">Si lo desactivás, el comprador solo ve efectivo y transferencia.</p>
+      <label>Access token de Mercado Pago</label>
+      <input name="mp_access_token" type="password" autocomplete="off" placeholder="APP_USR-…">
+      <p class="muted" id="mpState"></p>
+      <button class="btn block">Guardar</button>
+      <p class="muted center" id="saved"></p>
+    </form>
+  </section>
+
+  <section id="tab-sales" class="hidden"><div class="card" id="sales"></div></section>
+</main>
+
+<dialog id="editor"><form class="card" style="margin:0" id="productForm">
+  <h3 style="margin-top:0" id="edTitle">Producto</h3>
+  <label>Nombre</label><input name="name" required maxlength="80">
+  <label>Descripción</label><textarea name="description" rows="2" maxlength="300"></textarea>
+  <label>Categoría</label><input name="category" maxlength="40" list="cats" placeholder="Ej: Sándwiches, Bebidas">
+  <datalist id="cats"></datalist>
+  <label>Precio ($)</label><input name="price" type="number" min="1" step="1" required inputmode="numeric">
+  <label>Foto (JPG, PNG o WEBP)</label><input name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+  <img id="photoPreview" class="hidden" alt="">
+  <div id="curPhoto"></div>
+  <label class="option" style="margin-top:12px"><input type="checkbox" name="available" checked> Disponible en la carta</label>
+  <div class="err" id="edErr"></div><br>
+  <div style="display:flex;gap:8px">
+    <button type="button" class="btn secondary" onclick="editor.close()">Cancelar</button>
+    <button type="button" class="btn bad hidden" id="delBtn">Borrar</button>
+    <button class="btn" style="flex:1">Guardar</button>
+  </div>
+</form></dialog>
+
+<script src="/common.js"></script><script src="/login.js"></script>
+<script>
+let products = [], editing = null;
+const editor = $('#editor');
+
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
+  ['products', 'settings', 'sales'].forEach(t => $('#tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  if (b.dataset.tab === 'sales') loadSales();
+  if (b.dataset.tab === 'settings') loadSettings();
+});
+
+async function loadProducts() {
+  products = await api('/api/admin/products');
+  const cats = [...new Set(products.map(p => p.category).filter(Boolean))];
+  $('#cats').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+  const groups = {};
+  products.forEach(p => (groups[p.category || 'Sin categoría'] ??= []).push(p));
+  $('#products').innerHTML = Object.entries(groups).map(([cat, items]) => `<h2>${esc(cat)}</h2>` + items.map(p => `
+    <div class="card prow ${p.available ? '' : 'off'}">
+      ${p.photo ? `<img src="${esc(p.photo)}" alt="">` : '<div class="ph">🍽️</div>'}
+      <div class="info"><b>${esc(p.name)}</b>${p.available ? '' : '<div class="muted">Oculto</div>'}</div>
+      <input class="price" type="number" min="1" value="${p.price}" inputmode="numeric" aria-label="Precio" onchange="quickPrice(${p.id}, this)">
+      <label class="vis"><input type="checkbox" ${p.available ? 'checked' : ''} onchange="quickVisible(${p.id}, this)">Visible</label>
+      <button class="btn small secondary" onclick="openEditor(${p.id})">Editar</button>
+    </div>`).join('')).join('') || '<p class="muted center">Cargá tu primer producto.</p>';
+}
+
+async function quickPrice(id, input) {
+  const fd = new FormData(); fd.append('price', input.value);
+  try { await api(`/api/admin/products/${id}`, { method: 'PUT', body: fd }); input.style.background = '#e3f6ea'; setTimeout(() => input.style.background = '', 900); }
+  catch (e) { alert(e.message); loadProducts(); }
+}
+
+async function quickVisible(id, input) {
+  const fd = new FormData(); fd.append('available', input.checked ? '1' : '0');
+  try { await api(`/api/admin/products/${id}`, { method: 'PUT', body: fd }); }
+  catch (e) { alert(e.message); }
+  loadProducts();
+}
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+// Achica la foto en el celular (máx. 1000 px, JPG) para que suba rápido y ocupe poco.
+async function shrinkPhoto(file) {
+  try {
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', 0.82));
+  } catch { return file; }
+}
+function photoProblem(file) {
+  if (!file) return '';
+  if (!PHOTO_TYPES.includes(file.type)) return 'La foto tiene que ser JPG, PNG o WEBP.';
+  if (file.size > 20 * 1024 * 1024) return 'La foto supera los 20 MB.';
+  return '';
+}
+$('#productForm').photo.onchange = e => {
+  const file = e.target.files[0], prev = $('#photoPreview'), err = photoProblem(file);
+  $('#edErr').textContent = err;
+  if (file && !err) { prev.src = URL.createObjectURL(file); prev.classList.remove('hidden'); }
+  else prev.classList.add('hidden');
+};
+
+function openEditor(id) {
+  editing = products.find(p => p.id === id) || null;
+  const f = $('#productForm'); f.reset();
+  $('#edTitle').textContent = editing ? 'Editar producto' : 'Nuevo producto';
+  $('#edErr').textContent = '';
+  $('#photoPreview').classList.add('hidden');
+  $('#delBtn').classList.toggle('hidden', !editing);
+  if (editing) {
+    f.name.value = editing.name; f.description.value = editing.description || ''; f.category.value = editing.category || '';
+    f.price.value = editing.price; f.available.checked = !!editing.available;
+  }
+  $('#curPhoto').innerHTML = editing?.photo ? `<img src="${esc(editing.photo)}" style="width:90px;height:90px;object-fit:cover;border-radius:10px;margin-top:8px">
+    <label class="option"><input type="checkbox" name="remove_photo"> Quitar foto</label>` : '';
+  editor.showModal();
+}
+
+$('#productForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, fd = new FormData();
+  const err = photoProblem(f.photo.files[0]);
+  if (err) { $('#edErr').textContent = err; return; }
+  ['name', 'description', 'category', 'price'].forEach(k => fd.append(k, f[k].value));
+  fd.append('available', f.available.checked ? '1' : '0');
+  if (f.photo.files[0]) fd.append('photo', await shrinkPhoto(f.photo.files[0]), 'foto.jpg');
+  if (f.remove_photo?.checked) fd.append('remove_photo', '1');
+  try {
+    await api(editing ? `/api/admin/products/${editing.id}` : '/api/admin/products', { method: editing ? 'PUT' : 'POST', body: fd });
+    editor.close(); loadProducts();
+  } catch (err) { $('#edErr').textContent = err.message; }
+};
+$('#delBtn').onclick = async () => {
+  if (!confirm(`¿Borrar "${editing.name}" de la carta?`)) return;
+  await api(`/api/admin/products/${editing.id}`, { method: 'DELETE' }); editor.close(); loadProducts();
+};
+
+async function loadSettings() {
+  const s = await api('/api/admin/settings'), f = $('#settingsForm');
+  f.name.value = s.name; f.is_open.checked = s.is_open; f.transfer_info.value = s.transfer_info; f.mp_active.checked = s.mp_active;
+  $('#mpState').textContent = s.mp_from_env ? 'Mercado Pago configurado desde el servidor.' :
+    s.mp_configured ? 'Mercado Pago configurado. Dejá el campo vacío para mantener el token actual.' : 'Sin token: el pago con Mercado Pago no aparece en la carta.';
+}
+$('#settingsForm').onsubmit = async e => {
+  e.preventDefault(); const f = e.target;
+  await api('/api/admin/settings', { method: 'PUT', body: { name: f.name.value, is_open: f.is_open.checked, transfer_info: f.transfer_info.value, mp_active: f.mp_active.checked, mp_access_token: f.mp_access_token.value } });
+  f.mp_access_token.value = ''; $('#saved').textContent = 'Guardado ✓'; loadSettings();
+};
+
+async function loadSales() {
+  const d = await api('/api/admin/sales');
+  $('#sales').innerHTML = d.length ? `<div class="row"><b>Día</b><b>Pedidos</b><b>Total</b><b>Cobrado</b></div>` +
+    d.map(r => `<div class="row"><span>${r.day}</span><span>${r.orders}</span><span>${money(r.total)}</span><span>${money(r.paid)}</span></div>`).join('')
+    : '<p class="muted center">Todavía no hay ventas.</p>';
+}
+
+requireLogin(['admin'], loadProducts);
+</script>
+</body></html>

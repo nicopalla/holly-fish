@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tu pedido · Holly Fish</title><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/styles.css">
+<meta name="theme-color" content="#23187e">
+</head><body>
+<header class="top"><img class="logo" src="/logo.jpg" alt=""><h1>Tu pedido</h1><a href="/" style="color:#fff3dd">Carta</a></header>
+<main><div id="out"><p class="muted center">Cargando…</p></div></main>
+<script src="/common.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const id = q.get('id'), t = q.get('t');
+const STEPS = ['nuevo', 'preparando', 'listo', 'entregado'];
+
+function draw(o) {
+  const idx = STEPS.indexOf(o.status);
+  const needsPay = o.payment_method === 'mercadopago' && o.payment_status !== 'pagado';
+  $('#out').innerHTML = `
+    <div class="card center">
+      <div class="muted">Pedido</div>
+      <div style="font-size:2.6rem;font-weight:800">#${o.number}</div>
+      <div>${esc(o.customer_name)} · <b>${esc(o.delivery_label)}</b></div>
+      ${o.status === 'cancelado' ? '<p class="err">Este pedido fue cancelado. Consultá en el buffet.</p>' : `
+      <div class="steps">${STEPS.map((s, i) => `<div class="${i <= idx ? 'on' : ''}">${STATUS_LABEL[s]}</div>`).join('')}</div>`}
+      <span class="pill ${o.payment_status}">${PAY_LABEL[o.payment_status]}</span>
+      <span class="muted"> · ${esc(o.payment_label)}</span>
+    </div>
+    ${q.get('mperr') ? '<div class="closed">Tu pedido quedó cargado pero no pudimos abrir Mercado Pago. Probá de nuevo abajo o pagá al recibir.</div>' : ''}
+    ${needsPay && o.payment_status !== 'pendiente' ? '<div class="closed">El pago no se aprobó. Podés intentar de nuevo.</div>' : ''}
+    ${needsPay ? '<div class="closed">Tu pedido pasa a cocina cuando se apruebe el pago.</div><button class="btn block" id="payBtn">Pagar con Mercado Pago</button><br>' : ''}
+    ${o.payment_method === 'transferencia' && o.transfer_info ? `<div class="card"><b>Datos para transferir</b><br>${esc(o.transfer_info)}<br><span class="muted">Mostrá el comprobante al recibir.</span></div>` : ''}
+    <div class="card">
+      ${o.items.map(i => `<div class="row"><span>${i.qty} × ${esc(i.name)}</span><span>${money(i.price * i.qty)}</span></div>`).join('')}
+      <div class="row total"><span>Total</span><span>${money(o.total)}</span></div>
+      ${o.notes ? `<p class="muted">Aclaraciones: ${esc(o.notes)}</p>` : ''}
+    </div>
+    <p class="muted center">Esta página se actualiza sola. Guardala para seguir tu pedido.</p>`;
+  const pb = $('#payBtn');
+  if (pb) pb.onclick = async () => {
+    pb.disabled = true;
+    try { location.href = (await api(`/api/orders/${id}/pay?t=${t}`, { method: 'POST' })).checkout_url; }
+    catch (e) { alert(e.message); pb.disabled = false; }
+  };
+}
+
+async function start() {
+  // Al volver de Mercado Pago, sincronizamos el pago enseguida.
+  const pid = q.get('payment_id') || q.get('collection_id');
+  if (pid) await api(`/api/orders/${id}/check-payment?t=${t}`, { method: 'POST', body: { payment_id: pid } }).catch(() => {});
+  const o = await api(`/api/orders/${id}?t=${t}`);
+  const info = o.transfer_info;
+  draw(o);
+  // Se actualiza sola cada 10 segundos mientras el pedido no esté terminado.
+  const timer = setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const n = await api(`/api/orders/${id}?t=${t}`);
+      draw(n);
+      if (['entregado', 'cancelado'].includes(n.status)) clearInterval(timer);
+    } catch {}
+  }, 10000);
+}
+start().catch(e => $('#out').innerHTML = `<p class="err center">${esc(e.message)}</p>`);
+</script>
+</body></html>

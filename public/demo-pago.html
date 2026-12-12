@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pago de prueba</title><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/styles.css"></head><body>
+<header class="top"><img class="logo" src="/logo.jpg" alt=""><h1>Pago de prueba</h1></header>
+<main><div class="card">
+<p><b>Modo demo.</b> Acá iría el checkout de Mercado Pago. Todavía no hay credenciales cargadas, así que podés simular el resultado.</p>
+<button class="btn ok block" id="ok">Simular pago aprobado</button><br>
+<button class="btn secondary block" id="back">Volver sin pagar</button>
+</div></main>
+<script src="/common.js"></script>
+<script>
+const q = new URLSearchParams(location.search), back = `/pedido.html?id=${q.get('id')}&t=${q.get('t')}`;
+$('#ok').onclick = async () => { await api(`/api/demo-pay/${q.get('id')}?t=${q.get('t')}`, { method: 'POST' }); location.href = back; };
+$('#back').onclick = () => location.href = back;
+</script></body></html>

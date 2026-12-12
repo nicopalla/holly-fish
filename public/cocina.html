@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cocina · Holly Fish</title>
+<link rel="manifest" href="/manifest-cocina.json"><meta name="theme-color" content="#23187e">
+<link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/styles.css">
+<style>
+header.top{background:var(--brand-d)}
+.order{border-left:6px solid var(--muted)}
+.order.nuevo{border-color:var(--bad)}.order.preparando{border-color:var(--warn)}.order.listo{border-color:var(--ok)}
+.order h3{margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.order .where{font-size:1.1rem;font-weight:800;margin:6px 0}
+.order .items{margin:8px 0;font-size:1.05rem}
+.order .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.banner{background:#fde9b8;border:1px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:12px}
+@keyframes flash{0%,100%{background:#fff}50%{background:#ffe0dc}}
+.order.fresh{animation:flash 1s 4}
+@media(prefers-reduced-motion:reduce){.order.fresh{animation:none}}
+.order .num{font-size:1.6rem;font-weight:800}
+.paybox{display:block;border-radius:10px;padding:9px 12px;font-weight:700;margin:6px 0 4px}
+.paybox.ok{background:#e3f4ea;color:#14663a}.paybox.due{background:#fde7d9;color:#8f3b0b}.paybox.bad{background:#fbe1de;color:#8e2a1f}
+.places{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.places button{border:2px solid var(--soft);background:#fff;color:var(--ink);border-radius:999px;padding:8px 14px;font:600 .95rem system-ui,sans-serif;cursor:pointer;min-height:40px}
+.places button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.board .col h2{margin:4px 4px 10px}
+@media(min-width:900px){main.wide{max-width:1240px}.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}}
+</style>
+</head><body>
+<header class="top"><img class="logo" src="/logo.jpg" alt=""><h1>Cocina</h1><span id="live" class="pill">…</span>
+<button class="btn small secondary" onclick="logout()">Salir</button></header>
+<main>
+  <div id="alerts"></div>
+  <div class="places" id="places"></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</main>
+<script src="/common.js"></script><script src="/login.js"></script>
+<script>
+let orders = new Map(), filter = 'activos', place = 'todos', fresh = new Set();
+const PLACES = { todos: 'Todos', refugio_punta: 'Refugio Punta', refugio_t: 'Refugio T', buffet: 'Retiro en buffet' };
+const TABS = { activos: 'Activos', nuevo: 'Nuevos', preparando: 'Preparando', listo: 'Listos', entregado: 'Entregados', cancelado: 'Cancelados' };
+let audioCtx;
+
+function beep() {
+  try {
+    audioCtx ||= new AudioContext();
+    [0, 0.35, 0.7].forEach(t => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.4, audioCtx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + t + 0.3);
+      o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.3);
+    });
+  } catch {}
+  navigator.vibrate?.([300, 150, 300]);
+}
+
+function time(s) { return new Date(s.replace(' ', 'T') + 'Z').toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); }
+
+function card(o) {
+  const next = { nuevo: ['preparando', 'Empezar'], preparando: ['listo', 'Listo'], listo: ['entregado', 'Entregado'] }[o.status];
+  const cashLike = o.payment_method !== 'mercadopago';
+  return `<div class="card order ${o.status} ${fresh.has(o.id) ? 'fresh' : ''}">
+    <h3><span class="num">#${o.number}</span><span class="muted" style="font-size:.85rem">${time(o.created_at)} · ${STATUS_LABEL[o.status]}</span></h3>
+    <div class="where">📍 ${esc(o.delivery_label)}</div>
+    ${payBox(o, cashLike)}
+    <div class="items">${o.items.map(i => `<div><b>${i.qty}×</b> ${esc(i.name)}</div>`).join('')}</div>
+    ${o.notes ? `<div class="banner" style="margin:6px 0">📝 ${esc(o.notes)}</div>` : ''}
+    <div class="muted">${esc(o.customer_name)}${o.customer_phone ? ` · <a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a>` : ''}</div>
+    <div class="actions">
+      ${next ? `<button class="btn ok" onclick="setStatus(${o.id},'${next[0]}')">${next[1]}</button>` : ''}
+      ${cashLike && o.payment_status !== 'pagado' && o.status !== 'cancelado' ? `<button class="btn warn" onclick="setPaid(${o.id},'pagado')">Cobrado</button>` : ''}
+      ${cashLike && o.payment_status === 'pagado' ? `<button class="btn secondary small" onclick="setPaid(${o.id},'pendiente')">Deshacer cobro</button>` : ''}
+      ${['nuevo', 'preparando'].includes(o.status) ? `<button class="btn secondary small" onclick="if(confirm('¿Cancelar pedido #${o.number}?'))setStatus(${o.id},'cancelado')">Cancelar</button>` : ''}
+      ${['listo', 'entregado', 'cancelado'].includes(o.status) ? `<button class="btn secondary small" onclick="setStatus(${o.id},'preparando')">Volver a preparando</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function render() {
+  const all = [...orders.values()].sort((a, b) => a.id - b.id);
+  const counts = {};
+  all.forEach(o => counts[o.status] = (counts[o.status] || 0) + 1);
+  counts.activos = all.filter(o => ['nuevo', 'preparando', 'listo'].includes(o.status)).length;
+  $('#tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button class="${filter === k ? 'on' : ''}" onclick="filter='${k}';render()">${v} (${counts[k] || 0})</button>`).join('');
+  const here = all.filter(o => place === 'todos' || o.delivery === place);
+  const act = o => ['nuevo', 'preparando', 'listo'].includes(o.status);
+  $('#places').innerHTML = Object.entries(PLACES).map(([k, v]) => `<button class="${place === k ? 'on' : ''}" onclick="place='${k}';render()">${v} (${all.filter(o => act(o) && (k === 'todos' || o.delivery === k)).length})</button>`).join('');
+  const empty = '<p class="muted center">No hay pedidos acá.</p>';
+  document.querySelector('main').classList.toggle('wide', filter === 'activos');
+  if (filter === 'activos') {
+    $('#list').innerHTML = '<div class="board">' + ['nuevo', 'preparando', 'listo'].map(st => {
+      const l = here.filter(o => o.status === st);
+      return `<section class="col"><h2>${TABS[st]} (${l.length})</h2>${l.map(card).join('') || empty}</section>`;
+    }).join('') + '</div>';
+    return;
+  }
+  let list = here.filter(o => o.status === filter);
+  if (['entregado', 'cancelado'].includes(filter)) list = list.reverse();
+  $('#list').innerHTML = list.map(card).join('') || empty;
+}
+
+function payBox(o, cashLike) {
+  if (o.payment_status === 'pagado') return `<span class="paybox ok">Pagado${cashLike ? ' en ' + esc(o.payment_label).toLowerCase() : ' con Mercado Pago'} · ${money(o.total)}</span>`;
+  if (cashLike) return `<span class="paybox due">Cobrar ${money(o.total)} en ${esc(o.payment_label).toLowerCase()} al entregar</span>`;
+  return `<span class="paybox bad">${PAY_LABEL[o.payment_status]} · ${money(o.total)}</span>`;
+}
+
+async function setStatus(id, status) { orders.set(id, await api(`/api/kitchen/orders/${id}`, { method: 'PATCH', body: { status } })); render(); }
+async function setPaid(id, payment_status) { orders.set(id, await api(`/api/kitchen/orders/${id}`, { method: 'PATCH', body: { payment_status } })); render(); }
+
+// Consulta los pedidos cada 5 segundos (más liviano que una conexión abierta, y anda en Vercel gratis).
+let firstLoad = true, polling = false;
+async function refresh() {
+  if (polling) return; polling = true;
+  try {
+    const list = await api('/api/kitchen/orders');
+    let ring = false;
+    for (const o of list) {
+      const prev = orders.get(o.id);
+      if (!firstLoad && !prev) { fresh.add(o.id); setTimeout(() => fresh.delete(o.id), 5000); ring = true; }
+    }
+    orders = new Map(list.map(o => [o.id, o]));
+    firstLoad = false;
+    if (ring) beep();
+    $('#live').textContent = 'EN VIVO'; $('#live').className = 'pill pagado';
+    render();
+  } catch (e) {
+    if (e.status === 401) return location.reload();
+    $('#live').textContent = 'SIN CONEXIÓN'; $('#live').className = 'pill rechazado';
+  } finally { polling = false; }
+}
+
+function connect() {
+  refresh();
+  setInterval(refresh, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+}
+
+async function setupPush() {
+  const box = $('#alerts');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    box.innerHTML = '<div class="banner">Este navegador no soporta avisos con la pantalla apagada. Dejá esta pantalla abierta para escuchar el sonido de pedidos nuevos.</div>';
+    return;
+  }
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  const sub = await reg.pushManager.getSubscription();
+  if (sub && Notification.permission === 'granted') {
+    await api('/api/push/subscribe', { method: 'POST', body: sub.toJSON() });
+    box.innerHTML = '<div class="muted" style="margin-bottom:8px">🔔 Avisos activados en este celular. <a href="#" id="testPush">Probar aviso</a></div>';
+    $('#testPush').onclick = e => { e.preventDefault(); api('/api/push/test', { method: 'POST' }); };
+    return;
+  }
+  box.innerHTML = `<div class="banner"><b>Activá los avisos</b> para que este celular suene con cada pedido nuevo, aunque la pantalla esté apagada.<br><br>
+    <button class="btn" id="enablePush">Activar avisos</button></div>`;
+  $('#enablePush').onclick = async () => {
+    beep(); // también habilita el sonido en la página
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return alert('Sin permiso no podemos avisarte. Activalo en la configuración del navegador.');
+    const { publicKey } = await api('/api/push/key');
+    const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((publicKey.length + 3) % 4)), c => c.charCodeAt(0));
+    const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await api('/api/push/subscribe', { method: 'POST', body: s.toJSON() });
+    setupPush();
+  };
+}
+
+// El navegador bloquea el sonido hasta el primer toque en la pantalla
+document.addEventListener('click', () => { audioCtx ||= new AudioContext(); audioCtx.resume(); }, { once: true });
+
+requireLogin(['cocina', 'admin'], () => { connect(); setupPush().catch(console.error); });
+</script>
+</body></html>

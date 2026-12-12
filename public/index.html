@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Holly Fish · Pedidos</title>
+<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#23187e">
+<link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="stylesheet" href="/styles.css">
+</head><body>
+<header class="top"><img class="logo" src="/logo.jpg" alt=""><h1 id="shopName">Holly Fish</h1></header>
+<main>
+  <div class="hero"><img src="/logo.jpg" alt="Holly Fish"></div>
+  <div id="closed" class="closed hidden">El local está cerrado ahora. Podés mirar la carta, pero no tomamos pedidos.</div>
+
+  <div id="myOrders"></div>
+  <section id="menuView">
+    <div id="menu"><p class="muted center">Cargando carta…</p></div>
+  </section>
+
+  <section id="checkoutView" class="hidden">
+    <button class="btn secondary small" id="backBtn">← Seguir pidiendo</button>
+    <h2>Tu pedido</h2>
+    <div class="card" id="summary"></div>
+
+    <h2>¿Dónde te lo llevamos?</h2>
+    <div class="options" id="deliveryOpts"></div>
+
+    <h2>¿Cómo pagás?</h2>
+    <div class="options" id="paymentOpts"></div>
+    <p class="muted hidden" id="transferHint"></p>
+
+    <h2>Tus datos</h2>
+    <div class="card">
+      <label for="name">Nombre</label><input id="name" autocomplete="name" maxlength="80" placeholder="Para saber a quién entregar">
+      <label for="phone">Celular (opcional)</label><input id="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="Por si tenemos que avisarte">
+      <label for="notes">Aclaraciones (opcional)</label><textarea id="notes" rows="2" maxlength="300" placeholder="Sin cebolla, amarra 12, etc."></textarea>
+    </div>
+    <div id="err" class="err"></div>
+  </section>
+</main>
+
+<div class="cartbar hidden" id="cartbar"><div class="inner">
+  <button class="btn block" id="cartBtn"></button>
+</div></div>
+
+<script src="/common.js"></script>
+<script>
+let MENU = null;
+const cart = JSON.parse(localStorage.getItem('hf_cart') || '{}');
+const saved = JSON.parse(localStorage.getItem('hf_customer') || '{}');
+let view = 'menu';
+
+function saveCart() { localStorage.setItem('hf_cart', JSON.stringify(cart)); }
+function cartItems() {
+  return Object.entries(cart).map(([id, qty]) => ({ p: MENU.products.find(p => p.id == id), qty })).filter(i => i.p && i.qty > 0);
+}
+function cartTotal() { return cartItems().reduce((s, i) => s + i.p.price * i.qty, 0); }
+function cartCount() { return cartItems().reduce((s, i) => s + i.qty, 0); }
+
+function setQty(id, delta) {
+  cart[id] = Math.max(0, Math.min(50, (cart[id] || 0) + delta));
+  if (!cart[id]) delete cart[id];
+  saveCart(); render();
+}
+
+function renderMenu() {
+  const byCat = {};
+  for (const p of MENU.products) (byCat[p.category || 'Carta'] ||= []).push(p);
+  $('#menu').innerHTML = Object.keys(byCat).length ? Object.entries(byCat).map(([cat, ps]) => `
+    <h2>${esc(cat)}</h2>
+    ${ps.map(p => `
+      <div class="product">
+        ${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : '<div class="ph">🍽️</div>'}
+        <div class="info">
+          <div class="name">${esc(p.name)}</div>
+          ${p.description ? `<div class="desc">${esc(p.description)}</div>` : ''}
+          <div class="price">${money(p.price)}</div>
+        </div>
+        <div class="qty">
+          ${cart[p.id] ? `<button class="minus" onclick="setQty(${p.id},-1)" aria-label="Quitar">−</button><span>${cart[p.id]}</span>` : ''}
+          <button onclick="setQty(${p.id},1)" aria-label="Agregar" ${MENU.is_open ? '' : 'disabled'}>+</button>
+        </div>
+      </div>`).join('')}
+  `).join('') : '<p class="muted center">Todavía no hay productos en la carta.</p>';
+}
+
+function renderCheckout() {
+  const items = cartItems();
+  if (!items.length) { view = 'menu'; return render(); }
+  $('#summary').innerHTML = items.map(i => `
+    <div class="row"><span>${i.qty} × ${esc(i.p.name)}</span><span>${money(i.p.price * i.qty)}</span></div>`).join('') +
+    `<div class="row total"><span>Total</span><span>${money(cartTotal())}</span></div>`;
+}
+
+function render() {
+  $('#menuView').classList.toggle('hidden', view !== 'menu');
+  $('#checkoutView').classList.toggle('hidden', view !== 'checkout');
+  if (view === 'menu') renderMenu(); else renderCheckout();
+  const n = cartCount();
+  $('#cartbar').classList.toggle('hidden', !n || !MENU.is_open);
+  $('#cartBtn').textContent = view === 'menu' ? `Ver pedido (${n}) · ${money(cartTotal())}` : `Confirmar pedido · ${money(cartTotal())}`;
+}
+
+function radios(name, opts, selected) {
+  return Object.entries(opts).map(([k, v]) => `
+    <label class="option"><input type="radio" name="${name}" value="${k}" ${k === selected ? 'checked' : ''}> ${esc(v)}</label>`).join('');
+}
+
+async function load() {
+  MENU = await api('/api/menu');
+  document.title = MENU.name + ' · Pedidos';
+  $('#shopName').textContent = MENU.name;
+  $('#closed').classList.toggle('hidden', MENU.is_open);
+  // Limpiar del carrito productos que ya no existen
+  for (const id of Object.keys(cart)) if (!MENU.products.find(p => p.id == id)) delete cart[id];
+  saveCart();
+  $('#deliveryOpts').innerHTML = radios('delivery', MENU.delivery, saved.delivery);
+  const pay = { ...MENU.payment };
+  if (pay.efectivo) pay.efectivo = 'Efectivo al recibir';
+  if (pay.transferencia) pay.transferencia = 'Transferencia al recibir';
+  if (pay.mercadopago) pay.mercadopago = 'Mercado Pago (pagás ahora)';
+  $('#paymentOpts').innerHTML = radios('payment', pay, saved.payment in pay ? saved.payment : null);
+  $('#name').value = saved.name || ''; $('#phone').value = saved.phone || '';
+  render();
+}
+
+$('#paymentOpts').addEventListener('change', () => {
+  const v = document.querySelector('input[name=payment]:checked')?.value;
+  $('#transferHint').classList.toggle('hidden', v !== 'transferencia' || !MENU.transfer_info);
+  $('#transferHint').textContent = 'Datos para transferir: ' + MENU.transfer_info;
+});
+$('#backBtn').onclick = () => { view = 'menu'; render(); scrollTo(0, 0); };
+
+$('#cartBtn').onclick = async () => {
+  if (view === 'menu') { view = 'checkout'; render(); scrollTo(0, 0); return; }
+  const delivery = document.querySelector('input[name=delivery]:checked')?.value;
+  const payment = document.querySelector('input[name=payment]:checked')?.value;
+  const name = $('#name').value.trim();
+  $('#err').textContent = '';
+  if (!delivery) return $('#err').textContent = 'Elegí dónde entregamos.';
+  if (!payment) return $('#err').textContent = 'Elegí cómo pagás.';
+  if (!name) return $('#err').textContent = 'Poné tu nombre.';
+  const btn = $('#cartBtn'); btn.disabled = true; btn.textContent = 'Enviando…';
+  localStorage.setItem('hf_customer', JSON.stringify({ name, phone: $('#phone').value.trim(), delivery, payment }));
+  try {
+    const r = await api('/api/orders', { method: 'POST', body: {
+      customer_name: name, customer_phone: $('#phone').value.trim(), notes: $('#notes').value.trim(),
+      delivery, payment_method: payment, items: cartItems().map(i => ({ product_id: i.p.id, qty: i.qty })),
+    }});
+    for (const k of Object.keys(cart)) delete cart[k];
+    saveCart();
+    const mine = JSON.parse(localStorage.getItem('hf_orders') || '[]');
+    mine.unshift({ id: r.order_id, t: r.token }); localStorage.setItem('hf_orders', JSON.stringify(mine.slice(0, 10)));
+    location.href = r.checkout_url || `/pedido.html?id=${r.order_id}&t=${r.token}`;
+  } catch (e) {
+    if (e.data?.order_id) { location.href = `/pedido.html?id=${e.data.order_id}&t=${e.data.token}&mperr=1`; return; }
+    $('#err').textContent = e.message; btn.disabled = false; render();
+  }
+};
+
+async function showMyOrders() {
+  const mine = JSON.parse(localStorage.getItem('hf_orders') || '[]');
+  const rows = [];
+  for (const m of mine.slice(0, 5)) {
+    try {
+      const o = await api(`/api/orders/${m.id}?t=${m.t}`);
+      if (Date.now() - new Date(o.created_at.replace(' ', 'T') + 'Z') > 12 * 3600e3) continue;
+      rows.push(`<a class="row" style="color:inherit;text-decoration:none" href="/pedido.html?id=${m.id}&t=${m.t}">
+        <span><b>Pedido #${o.number}</b> · ${esc(o.delivery_label)}</span><span class="pill ${o.status}">${STATUS_LABEL[o.status]}</span></a>`);
+    } catch {}
+  }
+  if (rows.length) $('#myOrders').innerHTML = `<div class="card"><b>Tus pedidos de hoy</b>${rows.join('')}</div>`;
+}
+showMyOrders();
+load().catch(e => $('#menu').innerHTML = `<p class="err center">${esc(e.message)}</p>`);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+</script>
+</body></html>
