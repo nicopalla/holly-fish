@@ -23,7 +23,7 @@ const WA_DEFAULTS = {
 
 // ---------- Configuración del local (se edita desde el admin) ----------
 async function config() {
-  const rows = await all("SELECT key, value FROM settings WHERE key IN ('shop_name','is_open','transfer_info','mp_access_token','mp_active','wa_msg_buffet','wa_msg_envio')");
+  const rows = await all("SELECT key, value FROM settings WHERE key IN ('shop_name','is_open','transfer_info','mp_access_token','mp_active','wa_msg_buffet','wa_msg_envio','schedule')");
   const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
   return {
     name: s.shop_name || 'Holly Fish',
@@ -33,7 +33,60 @@ async function config() {
     mp_active: s.mp_active === '1', // desactivado por defecto
     wa_msg_buffet: s.wa_msg_buffet || WA_DEFAULTS.wa_msg_buffet,
     wa_msg_envio: s.wa_msg_envio || WA_DEFAULTS.wa_msg_envio,
+    schedule: parseSchedule(s.schedule),
   };
+}
+
+// ---------- Horario de la cocina (hora Argentina, UTC-3 sin horario de verano) ----------
+// schedule = { enabled: bool, days: { "0".."6": { open: "HH:MM", close: "HH:MM" } | null } }  (0 = domingo)
+const DAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+function parseSchedule(raw) {
+  let s = {};
+  try { s = JSON.parse(raw || '{}'); } catch {}
+  const days = {};
+  for (let d = 0; d < 7; d++) {
+    const w = s.days?.[d];
+    days[d] = w && HHMM.test(w.open) && HHMM.test(w.close) ? { open: w.open, close: w.close } : null;
+  }
+  return { enabled: !!s.enabled, days };
+}
+const toMin = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+function argNow(now = new Date()) {
+  const a = new Date(now.getTime() - 3 * 3600e3);
+  return { day: a.getUTCDay(), min: a.getUTCHours() * 60 + a.getUTCMinutes() };
+}
+function inSchedule(sch, now) {
+  const { day, min } = argNow(now);
+  const today = sch.days[day], yest = sch.days[(day + 6) % 7];
+  if (today) {
+    const o = toMin(today.open), c = toMin(today.close);
+    if (c > o ? (min >= o && min < c) : min >= o) return true; // cierre después de medianoche
+  }
+  if (yest) {
+    const o = toMin(yest.open), c = toMin(yest.close);
+    if (c <= o && min < c) return true; // sigue abierto desde ayer
+  }
+  return false;
+}
+function nextOpening(sch, now) {
+  const { day, min } = argNow(now);
+  for (let i = 0; i < 8; i++) {
+    const w = sch.days[(day + i) % 7];
+    if (!w || (i === 0 && toMin(w.open) <= min)) continue;
+    const when = i === 0 ? `hoy a las ${w.open}` : i === 1 ? `mañana a las ${w.open}` : `el ${DAY_NAMES[(day + i) % 7]} a las ${w.open}`;
+    return when;
+  }
+  return null;
+}
+// Estado real: abierto si el interruptor está prendido y, si hay horario, estamos dentro de él.
+function openState(c, now = new Date()) {
+  if (!c.is_open) return { open: false, reason: 'manual', message: 'Cocina cerrada por ahora.' };
+  if (c.schedule.enabled && !inSchedule(c.schedule, now)) {
+    const next = nextOpening(c.schedule, now);
+    return { open: false, reason: 'horario', message: next ? `Cocina cerrada, abrimos ${next}.` : 'Cocina cerrada.' };
+  }
+  return { open: true, reason: null, message: '' };
 }
 // MP se ofrece si el admin lo dejó activo y hay token (o modo demo).
 function mpEnabled(c) { return c.mp_active && (!!c.mp_access_token || process.env.DEMO_PAYMENTS === '1'); }
@@ -184,7 +237,7 @@ app.get('/api/menu', wrap(async (req, res) => {
   const c = await config();
   res.set('Cache-Control', 'no-store');
   res.json({
-    name: c.name, is_open: c.is_open, transfer_info: c.transfer_info,
+    name: c.name, ...(st => ({ is_open: st.open, closed_message: st.message }))(openState(c)), transfer_info: c.transfer_info,
     delivery: DELIVERY,
     payment: Object.fromEntries(Object.entries(PAYMENT).filter(([k]) => k !== 'mercadopago' || mpEnabled(c))),
     products: await all('SELECT id, name, description, category, price, photo FROM products WHERE deleted = 0 AND available = 1 ORDER BY category, sort, name'),
@@ -194,7 +247,8 @@ app.get('/api/menu', wrap(async (req, res) => {
 app.post('/api/orders', wrap(async (req, res) => {
   const b = req.body || {};
   const c = await config();
-  if (!c.is_open) return res.status(400).json({ error: 'El local está cerrado en este momento' });
+  const st = openState(c);
+  if (!st.open) return res.status(400).json({ error: st.message });
   const name = String(b.customer_name || '').trim().slice(0, 80);
   const phone = String(b.customer_phone || '').trim().slice(0, 30);
   if (!name) return res.status(400).json({ error: 'Falta tu nombre' });
@@ -310,6 +364,17 @@ app.get('/api/kitchen/config', auth('cocina', 'admin'), wrap(async (req, res) =>
   const c = await config();
   res.json({ name: c.name, wa_msg_buffet: c.wa_msg_buffet, wa_msg_envio: c.wa_msg_envio });
 }));
+// Abrir / cerrar la cocina desde la pantalla de cocina.
+app.get('/api/kitchen/status', auth('cocina', 'admin'), wrap(async (req, res) => {
+  const c = await config();
+  res.set('Cache-Control', 'no-store');
+  res.json({ manual_open: c.is_open, schedule_enabled: c.schedule.enabled, ...openState(c) });
+}));
+app.put('/api/kitchen/open', auth('cocina', 'admin'), wrap(async (req, res) => {
+  await setSetting('is_open', req.body?.open ? '1' : '0');
+  const c = await config();
+  res.json({ manual_open: c.is_open, schedule_enabled: c.schedule.enabled, ...openState(c) });
+}));
 app.get('/api/push/key', wrap(async (req, res) => res.json({ publicKey: (await vapid()).publicKey })));
 app.post('/api/push/subscribe', auth('cocina', 'admin'), wrap(async (req, res) => {
   const s = req.body;
@@ -389,12 +454,13 @@ app.delete('/api/admin/products/:id', isAdmin, wrap(async (req, res) => {
 }));
 app.get('/api/admin/settings', isAdmin, wrap(async (req, res) => {
   const c = await config();
-  res.json({ name: c.name, is_open: c.is_open, transfer_info: c.transfer_info, wa_msg_buffet: c.wa_msg_buffet, wa_msg_envio: c.wa_msg_envio, mp_active: c.mp_active, mp_configured: !!c.mp_access_token, mp_from_env: !!process.env.MP_ACCESS_TOKEN });
+  res.json({ name: c.name, is_open: c.is_open, transfer_info: c.transfer_info, wa_msg_buffet: c.wa_msg_buffet, wa_msg_envio: c.wa_msg_envio, schedule: c.schedule, state: openState(c), mp_active: c.mp_active, mp_configured: !!c.mp_access_token, mp_from_env: !!process.env.MP_ACCESS_TOKEN });
 }));
 app.put('/api/admin/settings', isAdmin, wrap(async (req, res) => {
   const b = req.body || {};
   if (b.name !== undefined) await setSetting('shop_name', String(b.name).slice(0, 60));
   if (b.is_open !== undefined) await setSetting('is_open', b.is_open ? '1' : '0');
+  if (b.schedule !== undefined) await setSetting('schedule', JSON.stringify(parseSchedule(JSON.stringify(b.schedule))));
   if (b.transfer_info !== undefined) await setSetting('transfer_info', String(b.transfer_info).slice(0, 300));
   for (const k of ['wa_msg_buffet', 'wa_msg_envio'])
     if (b[k] !== undefined) await setSetting(k, String(b[k]).trim().slice(0, 500) || WA_DEFAULTS[k]);
@@ -415,5 +481,6 @@ app.use((err, req, res, next) => {
   res.status(big ? 400 : 500).json({ error: big ? 'La foto es muy pesada' : dbMsg ? dbInfo.error : 'Error interno' });
 });
 
+app._test = { openState, parseSchedule };
 if (require.main === module) app.listen(PORT, () => console.log(`Holly Fish en ${BASE_URL}`));
 module.exports = app;

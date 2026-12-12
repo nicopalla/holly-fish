@@ -27,7 +27,9 @@ header.top{background:var(--brand-d)}
 </style>
 </head><body>
 <header class="top"><img class="logo" src="/logo.jpg" alt=""><h1>Cocina</h1><span id="live" class="pill">…</span>
+<button id="openBtn" class="btn small" onclick="toggleOpen()" style="display:none"></button>
 <button class="btn small secondary" onclick="logout()">Salir</button></header>
+<div id="openBanner" class="hidden" style="background:#c0392b;color:#fff;text-align:center;font-weight:700;padding:10px 14px"></div>
 <main>
   <div id="alerts"></div>
   <div class="places" id="places"></div>
@@ -149,7 +151,25 @@ async function refresh() {
   } finally { polling = false; }
 }
 
+// Abrir / cerrar la cocina (deja de tomar pedidos)
+let OPEN = null;
+function drawOpen() {
+  const b = $('#openBtn'), ban = $('#openBanner');
+  b.style.display = '';
+  b.textContent = OPEN.manual_open ? 'Cerrar cocina' : 'Abrir cocina';
+  b.className = 'btn small ' + (OPEN.manual_open ? 'bad' : 'ok');
+  ban.classList.toggle('hidden', OPEN.open);
+  ban.textContent = OPEN.reason === 'horario' ? `Fuera de horario: no entran pedidos. ${OPEN.message.replace('Cocina cerrada, a', 'A')}` : 'Cocina cerrada: no entran pedidos nuevos.';
+}
+async function loadOpen() { try { OPEN = await api('/api/kitchen/status'); drawOpen(); } catch {} }
+async function toggleOpen() {
+  const abrir = !OPEN.manual_open;
+  if (!abrir && !confirm('¿Cerrar la cocina? Los clientes no van a poder pedir hasta que la abras.')) return;
+  OPEN = await api('/api/kitchen/open', { method: 'PUT', body: { open: abrir } }); drawOpen();
+}
+
 function connect() {
+  loadOpen(); setInterval(loadOpen, 30000);
   api('/api/kitchen/config').then(c => { KCONF = c; render(); }).catch(() => {});
   refresh();
   setInterval(refresh, 5000);

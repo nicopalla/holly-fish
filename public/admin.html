@@ -34,7 +34,11 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
   <section id="tab-settings" class="hidden">
     <form class="card" id="settingsForm">
       <label>Nombre del local</label><input name="name" maxlength="60">
-      <label class="option" style="margin-top:14px"><input type="checkbox" name="is_open"> Local abierto (toma pedidos)</label>
+      <label class="option" style="margin-top:14px"><input type="checkbox" name="is_open"> Cocina abierta (toma pedidos)</label>
+      <p class="muted" style="margin:4px 0 0" id="openState"></p>
+      <label class="option" style="margin-top:14px"><input type="checkbox" name="sch_enabled"> Usar horario automático (hora Argentina)</label>
+      <div id="schedule" style="margin-top:8px"></div>
+      <p class="muted" style="margin:4px 0 0">Fuera de horario la carta se ve pero no se puede pedir. Si el cierre es antes que la apertura (por ej. 20:00 a 02:00), sigue abierto pasada la medianoche.</p>
       <label>Datos para transferencia (alias / CBU / titular)</label><textarea name="transfer_info" rows="2" maxlength="300"></textarea>
       <label>WhatsApp: pedido listo para retirar en el buffet</label><textarea name="wa_msg_buffet" rows="2" maxlength="500"></textarea>
       <label>WhatsApp: pedido listo que sale para el refugio</label><textarea name="wa_msg_envio" rows="2" maxlength="500"></textarea>
@@ -171,15 +175,32 @@ $('#delBtn').onclick = async () => {
   await api(`/api/admin/products/${editing.id}`, { method: 'DELETE' }); editor.close(); loadProducts();
 };
 
+const SCH_DAYS = [[1, 'Lunes'], [2, 'Martes'], [3, 'Miércoles'], [4, 'Jueves'], [5, 'Viernes'], [6, 'Sábado'], [0, 'Domingo']];
+function drawSchedule(sch) {
+  $('#schedule').innerHTML = SCH_DAYS.map(([d, n]) => { const w = sch.days[d];
+    return `<div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center;margin:6px 0">
+      <label style="margin:0;display:flex;gap:6px;align-items:center;font-weight:600;font-size:.9rem"><input type="checkbox" data-d="${d}" class="sch-on" style="width:auto;margin:0" ${w ? 'checked' : ''}> ${n}</label>
+      <input type="time" class="sch-open" data-d="${d}" value="${w ? w.open : '11:00'}" style="padding:8px 4px;font-size:.9rem;min-width:0">
+      <span class="muted">a</span>
+      <input type="time" class="sch-close" data-d="${d}" value="${w ? w.close : '23:00'}" style="padding:8px 4px;font-size:.9rem;min-width:0"></div>`; }).join('');
+}
+function readSchedule(f) {
+  const days = {};
+  for (const [d] of SCH_DAYS) days[d] = document.querySelector(`.sch-on[data-d="${d}"]`).checked
+    ? { open: document.querySelector(`.sch-open[data-d="${d}"]`).value, close: document.querySelector(`.sch-close[data-d="${d}"]`).value } : null;
+  return { enabled: f.sch_enabled.checked, days };
+}
+
 async function loadSettings() {
   const s = await api('/api/admin/settings'), f = $('#settingsForm');
-  f.name.value = s.name; f.is_open.checked = s.is_open; f.transfer_info.value = s.transfer_info; f.wa_msg_buffet.value = s.wa_msg_buffet; f.wa_msg_envio.value = s.wa_msg_envio; f.mp_active.checked = s.mp_active;
+  f.name.value = s.name; f.is_open.checked = s.is_open; f.sch_enabled.checked = s.schedule.enabled; drawSchedule(s.schedule);
+  $('#openState').textContent = s.state.open ? 'Ahora: abierta, entran pedidos.' : 'Ahora: ' + s.state.message; f.transfer_info.value = s.transfer_info; f.wa_msg_buffet.value = s.wa_msg_buffet; f.wa_msg_envio.value = s.wa_msg_envio; f.mp_active.checked = s.mp_active;
   $('#mpState').textContent = s.mp_from_env ? 'Mercado Pago configurado desde el servidor.' :
     s.mp_configured ? 'Mercado Pago configurado. Dejá el campo vacío para mantener el token actual.' : 'Sin token: el pago con Mercado Pago no aparece en la carta.';
 }
 $('#settingsForm').onsubmit = async e => {
   e.preventDefault(); const f = e.target;
-  await api('/api/admin/settings', { method: 'PUT', body: { name: f.name.value, is_open: f.is_open.checked, transfer_info: f.transfer_info.value, wa_msg_buffet: f.wa_msg_buffet.value, wa_msg_envio: f.wa_msg_envio.value, mp_active: f.mp_active.checked, mp_access_token: f.mp_access_token.value } });
+  await api('/api/admin/settings', { method: 'PUT', body: { name: f.name.value, is_open: f.is_open.checked, schedule: readSchedule(f), transfer_info: f.transfer_info.value, wa_msg_buffet: f.wa_msg_buffet.value, wa_msg_envio: f.wa_msg_envio.value, mp_active: f.mp_active.checked, mp_access_token: f.mp_access_token.value } });
   f.mp_access_token.value = ''; $('#saved').textContent = 'Guardado ✓'; loadSettings();
 };
 

@@ -51,3 +51,4 @@ input,textarea,select{width:100%;padding:11px 12px;border-radius:10px;border:1px
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
 .tabs button{border:none;border-radius:99px;padding:8px 13px;background:var(--soft);font-weight:600;cursor:pointer}
 .tabs button.on{background:var(--brand);color:#fff3dd}
+header.top .btn,header.top .pill{white-space:nowrap}header.top h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -109,6 +109,7 @@ async function load() {
   document.title = MENU.name + ' · Pedidos';
   $('#shopName').textContent = MENU.name;
   $('#closed').classList.toggle('hidden', MENU.is_open);
+  $('#closed').textContent = `${MENU.closed_message || 'Cocina cerrada.'} Podés mirar la carta, pero ahora no tomamos pedidos.`;
   // Limpiar del carrito productos que ya no existen
   for (const id of Object.keys(cart)) if (!MENU.products.find(p => p.id == id)) delete cart[id];
   saveCart();
@@ -170,6 +171,14 @@ async function showMyOrders() {
   if (rows.length) $('#myOrders').innerHTML = `<div class="card"><b>Tus pedidos de hoy</b>${rows.join('')}</div>`;
 }
 showMyOrders();
+// Revisa cada minuto si la cocina abrió o cerró (sin tocar el carrito).
+setInterval(async () => {
+  try {
+    const m = await api('/api/menu');
+    if (m.is_open !== MENU.is_open) { MENU.is_open = m.is_open; MENU.closed_message = m.closed_message; $('#closed').classList.toggle('hidden', m.is_open);
+      $('#closed').textContent = `${m.closed_message || 'Cocina cerrada.'} Podés mirar la carta, pero ahora no tomamos pedidos.`; render(); }
+  } catch {}
+}, 60000);
 load().catch(e => $('#menu').innerHTML = `<p class="err center">${esc(e.message)}</p>`);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 </script>
